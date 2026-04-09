@@ -1,13 +1,15 @@
-"""WhatsApp webhook message handler — parses payloads, routes to conversation engine."""
+"""Telegram message handler — routes updates to the conversation state machine."""
 
 from __future__ import annotations
 
 import logging
-from typing import Any
+
+from telegram import Bot, Update
+from telegram.ext import ContextTypes
 
 from bot.conversation import process_message
 from models.client_request import ConversationState, Session
-from services import whatsapp
+from services import telegram as tg
 from services.pdf_generator import generate_pdf
 from services.email_sender import send_report_email
 from storage.session_store import session_store
@@ -15,115 +17,91 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
-# Simple in-memory set for message deduplication
-_processed_messages: set[str] = set()
-_MAX_DEDUP_SIZE = 10000
 
+async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle /start command — send greeting with category buttons."""
+    chat_id = update.effective_chat.id
+    bot = context.bot
 
-def _extract_message(body: dict[str, Any]) -> dict[str, Any] | None:
-    """Extract the first message from a WhatsApp webhook payload."""
-    try:
-        entry = body.get("entry", [])
-        if not entry:
-            return None
-        changes = entry[0].get("changes", [])
-        if not changes:
-            return None
-        value = changes[0].get("value", {})
-        messages = value.get("messages", [])
-        if not messages:
-            return None
-        return messages[0]
-    except (IndexError, KeyError):
-        return None
+    # Create or reset session
+    session = Session(chat_id=chat_id)
+    responses = await process_message(session, "/start", "text")
 
-
-def _parse_message(message: dict[str, Any]) -> tuple[str, str, str, str]:
-    """
-    Parse a WhatsApp message into (phone, message_id, input_text, input_type).
-
-    input_type is one of: "text", "button_reply", "list_reply"
-    """
-    phone = message.get("from", "")
-    message_id = message.get("id", "")
-    msg_type = message.get("type", "")
-
-    if msg_type == "text":
-        return phone, message_id, message["text"]["body"], "text"
-    elif msg_type == "interactive":
-        interactive = message.get("interactive", {})
-        itype = interactive.get("type", "")
-        if itype == "button_reply":
-            reply = interactive["button_reply"]
-            return phone, message_id, reply["id"], "button_reply"
-        elif itype == "list_reply":
-            reply = interactive["list_reply"]
-            return phone, message_id, reply["id"], "list_reply"
-    elif msg_type == "button":
-        # Template button response
-        btn = message.get("button", {})
-        return phone, message_id, btn.get("payload", btn.get("text", "")), "button_reply"
-
-    # Unsupported message type (image, audio, etc.) — treat as empty text
-    return phone, message_id, "", "text"
-
-
-async def process_webhook(body: dict[str, Any]) -> None:
-    """Process an incoming WhatsApp webhook event."""
-    message = _extract_message(body)
-    if not message:
-        return
-
-    phone, message_id, user_input, input_type = _parse_message(message)
-    if not phone or not message_id:
-        return
-
-    # Deduplication
-    if message_id in _processed_messages:
-        logger.debug("Duplicate message %s, skipping", message_id)
-        return
-    _processed_messages.add(message_id)
-    if len(_processed_messages) > _MAX_DEDUP_SIZE:
-        # Evict oldest half (set doesn't preserve order, but this is good enough)
-        to_remove = list(_processed_messages)[:_MAX_DEDUP_SIZE // 2]
-        for mid in to_remove:
-            _processed_messages.discard(mid)
-
-    # Mark as read
-    await whatsapp.mark_as_read(message_id)
-
-    # Load or create session
-    session = await session_store.get(phone)
-    if not session:
-        session = Session(phone=phone)
-
-    # Process through state machine
-    responses = await process_message(session, user_input, input_type)
-
-    # Send response messages
     for template in responses:
-        await whatsapp.send_template(phone, template)
+        await tg.send_template(bot, chat_id, template)
 
-    # Check if conversation just completed
-    if session.state == ConversationState.COMPLETED:
-        await _handle_completion(session)
-
-    # Save session
     await session_store.save(session)
 
 
-async def _handle_completion(session: Session) -> None:
-    """Generate PDF and send to manager via WhatsApp and email."""
+async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle inline keyboard button presses (callback queries)."""
+    query = update.callback_query
+    await query.answer()  # Acknowledge the callback to remove loading state
+
+    chat_id = update.effective_chat.id
+    bot = context.bot
+    callback_data = query.data
+
+    # Load session
+    session = await session_store.get(chat_id)
+    if not session:
+        session = Session(chat_id=chat_id)
+
+    # Process through state machine
+    responses = await process_message(session, callback_data, "button_reply")
+
+    for template in responses:
+        await tg.send_template(bot, chat_id, template)
+
+    # Check if conversation just completed
+    if session.state == ConversationState.COMPLETED:
+        await _handle_completion(chat_id, session, bot)
+
+    await session_store.save(session)
+
+
+async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle free text messages."""
+    chat_id = update.effective_chat.id
+    bot = context.bot
+    text = update.message.text or ""
+
+    # Load session
+    session = await session_store.get(chat_id)
+    if not session:
+        session = Session(chat_id=chat_id)
+        # New user sent text without /start — treat as start
+        responses = await process_message(session, text, "text")
+        for template in responses:
+            await tg.send_template(bot, chat_id, template)
+        await session_store.save(session)
+        return
+
+    # Process through state machine
+    responses = await process_message(session, text, "text")
+
+    for template in responses:
+        await tg.send_template(bot, chat_id, template)
+
+    # Check if conversation just completed
+    if session.state == ConversationState.COMPLETED:
+        await _handle_completion(chat_id, session, bot)
+
+    await session_store.save(session)
+
+
+async def _handle_completion(chat_id: int, session: Session, bot: Bot) -> None:
+    """Generate PDF and send to manager via Telegram and email."""
     try:
         pdf_bytes = generate_pdf(session)
+        client_name = session.data.get("name", "Клиент")
 
-        # Send PDF to manager via WhatsApp
-        if settings.manager_whatsapp_number:
-            media_id = await whatsapp.upload_media(pdf_bytes)
-            client_name = session.data.get("name", "Клиент")
-            await whatsapp.send_document(
-                settings.manager_whatsapp_number,
-                media_id,
+        # Send PDF to manager via Telegram
+        if settings.manager_telegram_chat_id:
+            await tg.send_document(
+                bot,
+                settings.manager_telegram_chat_id,
+                pdf_bytes,
                 f"Заявка_{client_name}.pdf",
                 f"Новая заявка от {client_name}",
             )
@@ -133,4 +111,4 @@ async def _handle_completion(session: Session) -> None:
             await send_report_email(session, pdf_bytes)
 
     except Exception:
-        logger.exception("Failed to deliver report for %s", session.phone)
+        logger.exception("Failed to deliver report for chat_id=%s", chat_id)

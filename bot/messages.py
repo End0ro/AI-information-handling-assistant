@@ -1,7 +1,7 @@
-"""All Russian message templates for the WhatsApp bot.
+"""All Russian message templates for the Telegram bot.
 
-Each message defines text, type (text/buttons/list), and options.
-WhatsApp constraints: max 3 reply buttons (20 chars each), lists for 4+ options.
+Each message defines text, type (text/buttons), and options.
+Telegram uses InlineKeyboardMarkup for all button types.
 """
 
 from __future__ import annotations
@@ -12,9 +12,8 @@ from enum import Enum
 
 class MessageType(str, Enum):
     TEXT = "text"
-    BUTTONS = "buttons"
-    LIST = "list"
-    TEXT_WITH_SKIP = "text_with_skip"
+    BUTTONS = "buttons"          # InlineKeyboard with callback buttons
+    TEXT_WITH_SKIP = "text_with_skip"  # Text input + "Пропустить" inline button
 
 
 @dataclass
@@ -29,7 +28,6 @@ class MessageTemplate:
     text: str
     msg_type: MessageType = MessageType.TEXT
     options: list[Option] = field(default_factory=list)
-    list_button_text: str = "Выбрать"
 
 
 # --- Greeting ---
@@ -38,8 +36,7 @@ GREETING = MessageTemplate(
         "Здравствуйте! Мы — рекламное агентство.\n\n"
         "Какой тип рекламы вас интересует?"
     ),
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать категорию",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="outdoor", title="Наружная реклама"),
         Option(id="interior", title="Интерьерная реклама"),
@@ -70,8 +67,7 @@ OUTDOOR_ASK_ADDRESS = MessageTemplate(
 
 OUTDOOR_ASK_OBJECT_TYPE = MessageTemplate(
     text="Какой тип объекта?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать тип",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="store", title="Магазин"),
         Option(id="office", title="Офис"),
@@ -82,8 +78,7 @@ OUTDOOR_ASK_OBJECT_TYPE = MessageTemplate(
 
 OUTDOOR_ASK_PRODUCT = MessageTemplate(
     text="Что именно нужно?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="sign", title="Вывеска"),
         Option(id="decoration", title="Оформление"),
@@ -113,8 +108,7 @@ INTERIOR_ASK_ADDRESS = MessageTemplate(
 
 INTERIOR_ASK_OBJECT_TYPE = MessageTemplate(
     text="Какой тип объекта?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать тип",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="store", title="Магазин"),
         Option(id="office", title="Офис"),
@@ -126,8 +120,7 @@ INTERIOR_ASK_OBJECT_TYPE = MessageTemplate(
 
 INTERIOR_ASK_PRODUCT = MessageTemplate(
     text="Что именно нужно?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="sign", title="Вывеска"),
         Option(id="decoration", title="Оформление"),
@@ -154,8 +147,7 @@ INTERIOR_ASK_NOTES = MessageTemplate(
 # --- Printing / Polygraphy (Полиграфия) ---
 PRINT_ASK_PRODUCT = MessageTemplate(
     text="Какой продукт нужен?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать продукт",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="cards", title="Визитки"),
         Option(id="brochures", title="Буклеты"),
@@ -177,8 +169,7 @@ PRINT_ASK_NOTES = MessageTemplate(
 # --- Souvenir products (Сувенирная продукция) ---
 SOUVENIR_ASK_PRODUCT = MessageTemplate(
     text="Какой продукт нужен?",
-    msg_type=MessageType.LIST,
-    list_button_text="Выбрать продукт",
+    msg_type=MessageType.BUTTONS,
     options=[
         Option(id="tshirts", title="Футболки"),
         Option(id="caps", title="Кепки"),

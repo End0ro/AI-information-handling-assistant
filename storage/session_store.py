@@ -8,7 +8,7 @@ from models.client_request import Session, ConversationState
 
 CREATE_TABLE = """
 CREATE TABLE IF NOT EXISTS sessions (
-    phone TEXT PRIMARY KEY,
+    chat_id INTEGER PRIMARY KEY,
     state TEXT NOT NULL,
     category TEXT,
     data TEXT NOT NULL DEFAULT '{}',
@@ -30,12 +30,12 @@ class SessionStore:
             await db.execute(CREATE_TABLE)
             await db.commit()
 
-    async def get(self, phone: str) -> Session | None:
+    async def get(self, chat_id: int) -> Session | None:
         async with aiosqlite.connect(self.db_path) as db:
             cursor = await db.execute(
-                "SELECT phone, state, category, data, awaiting_free_text_for, "
-                "return_state, created_at, updated_at FROM sessions WHERE phone = ?",
-                (phone,),
+                "SELECT chat_id, state, category, data, awaiting_free_text_for, "
+                "return_state, created_at, updated_at FROM sessions WHERE chat_id = ?",
+                (chat_id,),
             )
             row = await cursor.fetchone()
             if not row:
@@ -46,7 +46,7 @@ class SessionStore:
             # Check timeout
             timeout = timedelta(minutes=settings.session_timeout_minutes)
             if datetime.utcnow() - session.updated_at > timeout:
-                await self.delete(phone)
+                await self.delete(chat_id)
                 return None
 
             return session
@@ -56,15 +56,15 @@ class SessionStore:
         async with aiosqlite.connect(self.db_path) as db:
             await db.execute(
                 "INSERT OR REPLACE INTO sessions "
-                "(phone, state, category, data, awaiting_free_text_for, "
+                "(chat_id, state, category, data, awaiting_free_text_for, "
                 "return_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 session.to_db_row(),
             )
             await db.commit()
 
-    async def delete(self, phone: str) -> None:
+    async def delete(self, chat_id: int) -> None:
         async with aiosqlite.connect(self.db_path) as db:
-            await db.execute("DELETE FROM sessions WHERE phone = ?", (phone,))
+            await db.execute("DELETE FROM sessions WHERE chat_id = ?", (chat_id,))
             await db.commit()
 
 

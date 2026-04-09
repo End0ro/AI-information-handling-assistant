@@ -73,7 +73,7 @@ CATEGORY_NAMES = {
 class Session(BaseModel):
     """Conversation session for a single user."""
 
-    phone: str
+    chat_id: int
     state: ConversationState = ConversationState.START
     category: Category | None = None
     data: dict[str, Any] = Field(default_factory=dict)
@@ -86,9 +86,9 @@ class Session(BaseModel):
         self.data[key] = value
         self.updated_at = datetime.utcnow()
 
-    def to_db_row(self) -> tuple[str, str, str | None, str, str | None, str | None, str, str]:
+    def to_db_row(self) -> tuple[int, str, str | None, str, str | None, str | None, str, str]:
         return (
-            self.phone,
+            self.chat_id,
             self.state.value,
             self.category.value if self.category else None,
             json.dumps(self.data, ensure_ascii=False),
@@ -100,9 +100,9 @@ class Session(BaseModel):
 
     @classmethod
     def from_db_row(cls, row: tuple) -> Session:
-        phone, state, category, data_json, free_text_for, return_state, created, updated = row
+        chat_id, state, category, data_json, free_text_for, return_state, created, updated = row
         return cls(
-            phone=phone,
+            chat_id=chat_id,
             state=ConversationState(state),
             category=Category(category) if category else None,
             data=json.loads(data_json),

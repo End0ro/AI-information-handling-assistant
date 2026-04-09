@@ -2,13 +2,11 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    # WhatsApp Cloud API
-    whatsapp_token: str = ""
-    whatsapp_phone_number_id: str = ""
-    webhook_verify_token: str = ""
+    # Telegram Bot
+    telegram_bot_token: str = ""
+    manager_telegram_chat_id: int = 0
 
-    # Manager notifications
-    manager_whatsapp_number: str = ""
+    # Manager email
     manager_email: str = ""
 
     # Email SMTP
