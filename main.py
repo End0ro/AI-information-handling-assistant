@@ -3,6 +3,8 @@
 import asyncio
 import logging
 import os
+import threading
+from http.server import HTTPServer, BaseHTTPRequestHandler
 
 from telegram.ext import (
     Application,
@@ -23,6 +25,25 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        pass  # Suppress request logs
+
+
+def start_health_server() -> None:
+    """Start a minimal HTTP server for Railway health checks."""
+    port = int(os.environ.get("PORT", 8080))
+    server = HTTPServer(("0.0.0.0", port), HealthHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    logger.info("Health-check server listening on port %s", port)
+
+
 async def post_init(application: Application) -> None:
     """Initialize database after the application starts."""
     await session_store.init()
@@ -34,6 +55,9 @@ def main() -> None:
     if not settings.telegram_bot_token:
         logger.error("TELEGRAM_BOT_TOKEN is not set. Exiting.")
         return
+
+    # Railway requires a port binding — start a minimal health-check server
+    start_health_server()
 
     app = (
         Application.builder()
