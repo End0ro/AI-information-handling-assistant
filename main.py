@@ -50,10 +50,27 @@ async def post_init(application: Application) -> None:
     logger.info("Database initialized. Bot is ready.")
 
 
+def _validate_token(token: str) -> bool:
+    """Basic format check for a Telegram bot token (BOT_ID:HASH)."""
+    parts = token.split(":")
+    if len(parts) != 2:
+        return False
+    bot_id, hash_part = parts
+    return bot_id.isdigit() and len(hash_part) >= 35
+
+
 def main() -> None:
     """Start the bot with polling."""
     if not settings.telegram_bot_token:
         logger.error("TELEGRAM_BOT_TOKEN is not set. Exiting.")
+        return
+
+    if not _validate_token(settings.telegram_bot_token):
+        logger.error(
+            "TELEGRAM_BOT_TOKEN looks malformed (expected format: "
+            "'<numeric_id>:<35-char-hash>'). The token may be truncated "
+            "or corrupted. Please get a fresh token from @BotFather."
+        )
         return
 
     # Railway requires a port binding — start a minimal health-check server
