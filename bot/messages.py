@@ -33,7 +33,7 @@ class MessageTemplate:
 # --- Greeting ---
 GREETING = MessageTemplate(
     text=(
-        "Здравствуйте! Мы — рекламное агентство.\n\n"
+        "Здравствуйте! Мы рекламное агентство PR.\n\n"
         "Какой тип рекламы вас интересует?"
     ),
     msg_type=MessageType.BUTTONS,
